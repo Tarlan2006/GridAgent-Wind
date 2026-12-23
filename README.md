@@ -12,14 +12,14 @@ Holdout: January 2026, two turbines, hourly. Errors are in shares of rated power
 
 | Forecast | MAE | RMSE |
 |---|---|---|
-| **LightGBM on ECMWF weather** | **0.247** | **0.300** |
-| Historical median | 0.272 | 0.347 |
-| Historical mean | 0.303 | 0.342 |
+| **LightGBM on ECMWF weather** (before the clock fix) | **0.247** | **0.300** |
+| Historical median | 0.270 | 0.345 |
+| Historical mean | 0.302 | 0.341 |
 | Same hour two days earlier | 0.352 | 0.464 |
 
-The model's MAE is 9% lower than the best simple baseline. That is a modest gain, and [a probable time zone error](#known-limitations) may be holding it back.
+The model's MAE is 9% lower than the best simple baseline, a modest gain. These LightGBM figures come from the hackathon run, when weather and power were six hours out of step. The [clock error](#the-clock-error) is now fixed in the code, and the model has to be retrained to get new figures.
 
-The LightGBM figures come from the training run during the hackathon. The baselines can be recalculated from the data in this repository with `python -m training.evaluate`.
+The baselines can be recalculated from the data in this repository with `python -m training.evaluate`.
 
 ## How it works
 
@@ -41,6 +41,12 @@ A forecast issued on day D at 12:00 UTC covers the hours from D+1 00:00 UTC. One
 5. **Validation.** Flag high power at low wind, flat forecasts, icing temperatures and a large change from the previous day's forecast.
 
 The agent can run this cycle, check whether the weather forecast has changed, or answer a question about the weather. The forecast also works without the LLM.
+
+## The clock error
+
+Turbine timestamps have no time zone, and the code first read them as UTC. The recorded temperature was lowest around 06:00 and highest around 15:00, which looks like local time. Compared with ECMWF temperature over eight days in July 2023 and eight days in July 2025, both turbines match best at UTC+6 (correlation 0.91 to 0.93). Kazakhstan moved to UTC+5 in March 2024, but the turbine clocks did not, so the code uses a fixed offset.
+
+`python -m training.check_clock` repeats the check on wind speed for every year of data.
 
 ## Design decisions
 
@@ -68,14 +74,15 @@ For the chat, copy `.env.example` to `.env`, set `OPENAI_API_KEY` and `MOCK_MODE
 ```powershell
 python backtest_runner.py         # day-by-day forecasts for February 2026
 python -m training.evaluate       # baselines on January 2026
-pytest                            # 41 tests, no network or API key needed
+python -m training.check_clock    # clock check, run after training
+pytest                            # 43 tests, no network or API key needed
 ```
 
 The console, agent replies and code messages are in Russian.
 
 ## Known limitations
 
-- **Turbine timestamps look like local time, but the code reads them as UTC.** The recorded temperature is lowest around 06:00 and highest around 15:00, so weather and power are probably 5–6 hours out of step. The next step is to fix the offset, retrain and update the results above.
+- The LightGBM results above were measured before the clock fix and need a new training run.
 - Training uses the Open-Meteo Historical Forecast API and live forecasts use the Previous Runs API. The two sources are close but not identical, so real error may differ from the holdout.
 - There is no February 2026 score: the turbine data in the repository ends on 31 January.
 - The wake effect between the turbines, about 340 m apart, is not modelled.
@@ -89,7 +96,7 @@ The console, agent replies and code messages are in Russian.
 | `src/tools/` | Weather client, features, inference |
 | `src/train/` | Data preparation and model training |
 | `src/app.py`, `src/web/` | API and web console |
-| `training/evaluate.py` | Baselines |
+| `training/` | Baselines, clock check |
 | `tests/` | Tests |
 
 ## Team

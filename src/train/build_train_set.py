@@ -25,6 +25,11 @@ DEFAULT_OUTPUT_PATH: Final = PROJECT_ROOT / "data" / "processed" / (
     "scada_hourly.parquet"
 )
 
+# SCADA timestamps have no time zone. Turbine temperature matches ECMWF best at
+# UTC+6 in both July 2023 and July 2025, so the clock did not follow Kazakhstan's
+# move to UTC+5 on 2024-03-01. Verify with ``python -m training.check_clock``.
+SCADA_UTC_OFFSET: Final = pd.Timedelta(hours=6)
+
 TIMESTAMP_COLUMN: Final = "timestamp"
 TARGET_COLUMN: Final = "power"
 SIGNAL_COLUMNS: Final = ["wind_speed", "temperature", TARGET_COLUMN]
@@ -94,7 +99,7 @@ def load_turbine_data(path: Path, turbine_id: int) -> pd.DataFrame:
         data[TIMESTAMP_COLUMN],
         errors="coerce",
         utc=True,
-    )
+    ) - SCADA_UTC_OFFSET
     for column in SIGNAL_COLUMNS:
         data[column] = pd.to_numeric(data[column], errors="coerce")
 
