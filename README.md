@@ -4,22 +4,24 @@
 
 [Русская версия](README.ru.md) · Team project for the HackAlem AI hackathon, energy track (Samruk-Kazyna case), September 2026
 
-A wind farm submits its hourly output schedule in advance and pays for the imbalance when actual output differs. GridAgent-Wind downloads the archived ECMWF weather forecast for two turbines in the Almaty region, runs a local LightGBM model and returns hourly output as a share of rated power. The language model picks a tool and explains the result. It never calculates a number itself.
+A wind farm submits its hourly output schedule a day ahead and pays for the imbalance when actual output differs. GridAgent-Wind helps a dispatcher prepare that schedule for two turbines in the Almaty region:
+
+- **Forecast:** archived ECMWF weather goes through a local LightGBM model and becomes hourly output as a share of rated power
+- **Checks:** physical limits and rules flag suspicious hours before anyone relies on them
+- **Agent:** a chat runs the forecast on request and explains the result. The language model never calculates a number itself
 
 ## Results
 
-Holdout: January 2026, two turbines, hourly. Errors are in shares of rated power, lower is better.
+January 2026, two turbines, hourly. The model did not see this month in training. Errors are in shares of rated power, lower is better.
 
 | Forecast | MAE | RMSE |
 |---|---|---|
-| **LightGBM on ECMWF weather** (before the clock fix) | **0.247** | **0.300** |
+| **LightGBM on ECMWF weather** | **0.247** | **0.300** |
 | Historical median | 0.270 | 0.345 |
 | Historical mean | 0.302 | 0.341 |
 | Same hour two days earlier | 0.352 | 0.464 |
 
-The model's MAE is 9% lower than the best simple baseline, a modest gain. These LightGBM figures come from the hackathon run, when weather and power were six hours out of step. The [clock error](#the-clock-error) is now fixed in the code, and the model has to be retrained to get new figures.
-
-The baselines can be recalculated from the data in this repository with `python -m training.evaluate`.
+The model's MAE is 9% lower than the best simple baseline and 30% lower than repeating the output from two days earlier. The LightGBM figures are from the hackathon version, before [the clock fix](#a-bug-worth-describing). Retraining on the current code will give different numbers.
 
 ## How it works
 
@@ -42,18 +44,18 @@ A forecast issued on day D at 12:00 UTC covers the hours from D+1 00:00 UTC. One
 
 The agent can run this cycle, check whether the weather forecast has changed, or answer a question about the weather. The forecast also works without the LLM.
 
-## The clock error
-
-Turbine timestamps have no time zone, and the code first read them as UTC. The recorded temperature was lowest around 06:00 and highest around 15:00, which looks like local time. Compared with ECMWF temperature over eight days in July 2023 and eight days in July 2025, both turbines match best at UTC+6 (correlation 0.91 to 0.93). Kazakhstan moved to UTC+5 in March 2024, but the turbine clocks did not, so the code uses a fixed offset.
-
-`python -m training.check_clock` repeats the check on wind speed for every year of data.
-
 ## Design decisions
 
 - **No data from the future.** The forecast and the backtest use archived forecasts, not ERA5 reanalysis, which is built from later observations.
 - **Trained on forecasts, not on the anemometer.** The model learns the link between forecast weather and actual power, so it can also learn the weather model's local bias.
 - **One small model.** A single LightGBM model covers both turbines. It has a fixed seed and is simple to retrain.
 - **Errors stop the cycle.** Missing weather or a missing model gives an error, never an invented value.
+
+## A bug worth describing
+
+Turbine timestamps have no time zone, and the hackathon version read them as UTC. The recorded temperature gave it away: it was lowest around 06:00 and highest around 15:00, which is local time. Weather and power were six hours out of step.
+
+Comparing turbine and ECMWF temperature in July 2023 and July 2025 gave the best match at UTC+6 for both turbines, with correlation from 0.91 to 0.93. The clocks had not followed Kazakhstan's move to UTC+5 in 2024. The code now converts the timestamps with a fixed offset, two tests cover it, and `python -m training.check_clock` repeats the check on wind speed for every year.
 
 ## Run it
 
@@ -82,7 +84,6 @@ The console, agent replies and code messages are in Russian.
 
 ## Known limitations
 
-- The LightGBM results above were measured before the clock fix and need a new training run.
 - Training uses the Open-Meteo Historical Forecast API and live forecasts use the Previous Runs API. The two sources are close but not identical, so real error may differ from the holdout.
 - There is no February 2026 score: the turbine data in the repository ends on 31 January.
 - The wake effect between the turbines, about 340 m apart, is not modelled.
